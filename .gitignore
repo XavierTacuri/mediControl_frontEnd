@@ -1,0 +1,33 @@
+# Dependencias (se reinstalan con `npm ci` a partir de package-lock.json)
+node_modules/
+
+# Build de producción (incluye el Service Worker generado; se reproduce
+# con `npm run build`, no se versiona)
+dist/
+dev-dist/
+
+# Cobertura de pruebas
+coverage/
+
+# Variables de entorno — este frontend no tiene credenciales propias,
+# pero nunca se versiona ningún .env por si alguien crea uno localmente
+# (p. ej. para scripts/verifyResponsiveE2E.mjs, que lee
+# DEMO_USERS_PASSWORD de una variable de entorno, nunca de un archivo).
+.env
+.env.local
+.env.*.local
+.env.production
+
+# Artefactos de verificación local (Playwright/Lighthouse) — no son
+# necesarios para reproducir el proyecto y pueden contener capturas de
+# pantalla; los scripts que los generan sí se versionan.
+.screenshots/
+.lighthouse/
+playwright-report/
+test-results/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+*.log
