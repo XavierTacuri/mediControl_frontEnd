@@ -81,13 +81,6 @@ Abre la URL que indique Vite (normalmente `http://localhost:5174`) e
 inicia sesión con el usuario ficticio `medico.independiente@example.test`
 y la contraseña que definiste en `DEMO_USERS_PASSWORD`.
 
-> **Importante:** `seed:demo` es idempotente — si el usuario ya existía
-> en la base de datos (de una ejecución anterior), **conserva su
-> contraseña original** y no la reemplaza solo porque `.env` cambió.
-> En una base de datos nueva, la contraseña válida es la que tenga
-> `DEMO_USERS_PASSWORD` en ese momento. Nunca publiques esa contraseña
-> ni el archivo `.env` en GitHub.
-
 ## 5. PWA y pruebas
 
 La aplicación tiene manifest e íconos propios, y un Service Worker
