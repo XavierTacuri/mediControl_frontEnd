@@ -1,51 +1,42 @@
 # Netlify — Unidad 4, Fase 3 ("Netlify + Railway + MongoDB Atlas", ver
 # backend README, sección "Same-origin proxy vs. cross-origin").
 #
-# Este archivo deja el build reproducible y la SPA funcionando. La regla
-# de proxy /api/* hacia el backend en Railway queda PREPARADA pero
-# DESACTIVADA (comentada) a propósito: todavía no existe una URL real de
-# backend desplegado, y publicar aquí un dominio de ejemplo como si fuera
-# el destino final violaría justo lo que esta fase pide evitar ("no dejar
-# dominios ficticios funcionando como configuración de producción", "no
-# publicar una configuración incompleta como si estuviera terminada").
+# Unidad 4, Fase 5: el backend ya está desplegado en Railway
+# (https://medicontrol-production-6f9bd14d.up.railway.app) — la regla de
+# proxy /api/* queda ACTIVADA contra esa URL real.
 #
-# Cómo completarlo cuando exista la URL real del backend en Railway
-# (fase de despliegue, NO esta):
-#   1. Despliega el backend en Railway y copia su URL pública HTTPS.
-#   2. Descomenta el bloque `[[redirects]]` de /api/* más abajo y
-#      reemplaza "REEMPLAZAR-backend.up.railway.app" por esa URL real.
-#   3. En el backend, deja API_CONNECTION_MODE=same-origin (el valor por
-#      defecto): con este proxy activo, el navegador nunca ve un origen
-#      distinto, así que CORS no hace falta y la cookie de sesión sigue
-#      siendo de primer partido (SameSite=Lax).
-#   4. Antes de confiar en el proxy para el canal SSE
-#      (GET /api/appointments/events), pruébalo contra la URL real: los
-#      proxys de borde no siempre dejan una conexión HTTP abierta
-#      indefinidamente sin búfer (ver sección 10 del prompt de Fase 3) —
-#      esa verificación se hace con URLs reales en una fase posterior,
-#      no aquí.
+#   - En el backend, API_CONNECTION_MODE sigue en same-origin (el valor
+#     por defecto): con este proxy activo, el navegador nunca ve un
+#     origen distinto, así que CORS no hace falta y la cookie de sesión
+#     sigue siendo de primer partido (SameSite=Lax).
+#   - El canal SSE (GET /api/appointments/events) pasa por esta misma
+#     regla de proxy. Debe verificarse sobre Netlify real después del
+#     deploy: los proxys de borde no siempre dejan una conexión HTTP
+#     abierta indefinidamente sin búfer (ver sección 10 del prompt de
+#     Fase 3) — un test local no demuestra streaming estable a través de
+#     este proxy.
 #
 # Si en cambio se elige la modalidad cross-origin (el navegador llama
-# directo a Railway, sin pasar por Netlify), este bloque de redirects NO
-# se activa: en su lugar se define VITE_API_BASE_URL en el build de
+# directo a Railway, sin pasar por Netlify), este bloque de redirects se
+# desactivaría: en su lugar se define VITE_API_BASE_URL en el build de
 # Netlify (ver .env.example) y CORS_ALLOWED_ORIGINS en el backend.
 
 [build]
   command = "npm run build"
   publish = "dist"
 
-# [[redirects]]
-#   from = "/api/*"
-#   to = "https://REEMPLAZAR-backend.up.railway.app/api/:splat"
-#   status = 200
-#   force = true
+# SIEMPRE antes del fallback SPA (el orden importa: Netlify usa la
+# primera regla que coincide) — con force=true, una respuesta del
+# backend que no sea 2xx (p. ej. un 404 de /api/*) también se devuelve
+# tal cual, en vez de caer al fallback SPA de abajo y recibir
+# index.html por error.
+[[redirects]]
+  from = "/api/*"
+  to = "https://medicontrol-production-6f9bd14d.up.railway.app/api/:splat"
+  status = 200
+  force = true
 
-# Fallback SPA — SIEMPRE después de /api/* (el orden importa: Netlify usa
-# la primera regla que coincide). Sin la regla de arriba activa, esta es
-# la ÚNICA regla de redirección; una petición a /api/* que no coincidiera
-# con ningún recurso estático real seguiría cayendo aquí y recibiendo
-# index.html — motivo de más para no desplegar la modalidad same-origin
-# sin antes activar el proxy /api/* de verdad.
+# Fallback SPA — SIEMPRE después de /api/* (ver arriba).
 [[redirects]]
   from = "/*"
   to = "/index.html"
