@@ -46,6 +46,12 @@ export function friendlyErrorMessage(err, fallback = 'Ocurrió un error inespera
   if (err.status === 401) return 'Tu sesión expiró. Inicia sesión de nuevo.';
   if (err.status === 403) return 'No tienes permiso para realizar esta acción.';
   if (err.status === 404) return 'No se encontró el recurso solicitado.';
+  // 400 genérico de Zod (ver backend errorHandler.js: "Request validation
+  // failed" + `details` con las claves/campos rechazados) — nunca se
+  // muestra ese texto ni `details` tal cual: podría listar nombres de
+  // campos internos del contrato. Cualquier mensaje MÁS específico ya
+  // se tradujo arriba (KNOWN_MESSAGES); este es solo el respaldo genérico.
+  if (err.status === 400) return 'No se pudieron validar los datos enviados. Verifica la información e inténtalo de nuevo.';
   if (err.status >= 500) return 'Ocurrió un error en el servidor. Intenta de nuevo más tarde.';
 
   return err.message || fallback;
