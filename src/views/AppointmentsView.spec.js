@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import AppointmentsView from './AppointmentsView.vue';
 import { useClinicStore } from '../stores/clinicStore';
 import { useNotificationStore } from '../stores/notificationStore';
+import { setCsrfToken } from '../services/apiClient';
 import { createFetchMock, jsonResponse, errorResponse } from '../test/mockFetch';
 
 const PATIENTS_PAGE = { patients: [{ id: 1, first_name: 'Ana', last_name: 'Torres', phone: '', email: '' }], page: 1, limit: 100, total: 1, totalPages: 1 };
@@ -69,6 +70,7 @@ describe('AppointmentsView', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    setCsrfToken(null);
     document.body.innerHTML = '';
   });
 
@@ -180,7 +182,7 @@ describe('AppointmentsView', () => {
     expect(fetchSpy.calls.filter((c) => c.method === 'POST')).toHaveLength(callsBefore);
   });
 
-  it('reschedules an appointment via PATCH', async () => {
+  it('reschedules an appointment via PATCH sending ONLY starts_at/ends_at (never patient_id/doctor_id)', async () => {
     asSecretary();
     const fetchSpy = mockBackend({
       appointments: [baseAppointment()],
@@ -196,7 +198,140 @@ describe('AppointmentsView', () => {
     await body().find('form').trigger('submit');
     await flushPromises();
 
-    expect(fetchSpy.calls.some((c) => c.method === 'PATCH' && c.url === '/api/appointments/1')).toBe(true);
+    const patchCall = fetchSpy.calls.find((c) => c.method === 'PATCH' && c.url === '/api/appointments/1');
+    expect(patchCall).toBeTruthy();
+    const payload = JSON.parse(patchCall.options.body);
+    expect(Object.keys(payload).sort()).toEqual(['ends_at', 'starts_at']);
+    expect(payload).not.toHaveProperty('patient_id');
+    expect(payload).not.toHaveProperty('doctor_id');
+  });
+
+  it('rejects rescheduling to a past date before even calling the API', async () => {
+    asSecretary();
+    const fetchSpy = mockBackend({ appointments: [baseAppointment()] });
+    vi.stubGlobal('fetch', fetchSpy);
+    const wrapper = mount(AppointmentsView);
+    await flushPromises();
+
+    const rescheduleButton = wrapper.findAll('button').find((b) => b.text().includes('Reprogramar'));
+    await rescheduleButton.trigger('click');
+    await flushPromises();
+    const form = body();
+    await form.find('#appointment-date').setValue('2000-01-01');
+    await form.find('#appointment-time').setValue('10:00');
+    const patchesBefore = fetchSpy.calls.filter((c) => c.method === 'PATCH').length;
+    await form.find('form').trigger('submit');
+    await flushPromises();
+
+    expect(form.text()).toContain('No se pueden agendar citas en el pasado');
+    expect(fetchSpy.calls.filter((c) => c.method === 'PATCH')).toHaveLength(patchesBefore);
+  });
+
+  it('shows a clear conflict message (409) when rescheduling onto an already-booked slot', async () => {
+    asSecretary();
+    const fetchSpy = mockBackend({
+      appointments: [baseAppointment()],
+      extraRoutes: [{ method: 'PATCH', test: (url) => url === '/api/appointments/1', handler: () => errorResponse('The doctor already has an appointment that overlaps this time slot', 409) }],
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    const wrapper = mount(AppointmentsView);
+    await flushPromises();
+
+    const rescheduleButton = wrapper.findAll('button').find((b) => b.text().includes('Reprogramar'));
+    await rescheduleButton.trigger('click');
+    await flushPromises();
+    await body().find('form').trigger('submit');
+    await flushPromises();
+
+    expect(body().text()).toContain('El médico ya tiene una cita en ese horario');
+  });
+
+  it('shows a generic, non-technical message (never the raw backend text) on a 400 validation error while rescheduling', async () => {
+    asSecretary();
+    const fetchSpy = mockBackend({
+      appointments: [baseAppointment()],
+      extraRoutes: [
+        {
+          method: 'PATCH',
+          test: (url) => url === '/api/appointments/1',
+          handler: () => errorResponse('Request validation failed', 400, [{ path: ['patient_id'], message: 'Unrecognized key: "patient_id"' }]),
+        },
+      ],
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    const wrapper = mount(AppointmentsView);
+    await flushPromises();
+
+    const rescheduleButton = wrapper.findAll('button').find((b) => b.text().includes('Reprogramar'));
+    await rescheduleButton.trigger('click');
+    await flushPromises();
+    await body().find('form').trigger('submit');
+    await flushPromises();
+
+    const errorText = body().text();
+    expect(errorText).toContain('No se pudieron validar los datos enviados');
+    // Nunca el texto crudo del backend ni los nombres de campos internos.
+    expect(errorText).not.toContain('Request validation failed');
+    expect(errorText).not.toContain('patient_id');
+  });
+
+  it('never offers "Reprogramar" for a completed or cancelled appointment', async () => {
+    asSecretary();
+    vi.stubGlobal(
+      'fetch',
+      mockBackend({ appointments: [baseAppointment({ id: 1, status: 'completed' }), baseAppointment({ id: 2, status: 'cancelled' })] }),
+    );
+    const wrapper = mount(AppointmentsView);
+    await flushPromises();
+
+    expect(wrapper.findAll('button').some((b) => b.text().includes('Reprogramar'))).toBe(false);
+  });
+
+  it('attaches the CSRF token to the reschedule PATCH request', async () => {
+    asSecretary();
+    setCsrfToken('secret-token');
+    const fetchSpy = mockBackend({
+      appointments: [baseAppointment()],
+      extraRoutes: [{ method: 'PATCH', test: (url) => url === '/api/appointments/1', handler: () => jsonResponse(baseAppointment()) }],
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    const wrapper = mount(AppointmentsView);
+    await flushPromises();
+
+    const rescheduleButton = wrapper.findAll('button').find((b) => b.text().includes('Reprogramar'));
+    await rescheduleButton.trigger('click');
+    await flushPromises();
+    await body().find('form').trigger('submit');
+    await flushPromises();
+
+    const patchCall = fetchSpy.calls.find((c) => c.method === 'PATCH');
+    expect(patchCall.options.headers['X-CSRF-Token']).toBe('secret-token');
+  });
+
+  it('refreshes the appointment list after a successful reschedule', async () => {
+    asSecretary();
+    const fetchSpy = mockBackend({
+      appointments: [baseAppointment()],
+      extraRoutes: [{ method: 'PATCH', test: (url) => url === '/api/appointments/1', handler: () => jsonResponse(baseAppointment()) }],
+    });
+    vi.stubGlobal('fetch', fetchSpy);
+    const wrapper = mount(AppointmentsView);
+    await flushPromises();
+
+    const listCallsBefore = fetchSpy.calls.filter((c) => c.method === 'GET' && c.url.startsWith('/api/appointments') && !c.url.includes('/doctors')).length;
+
+    const rescheduleButton = wrapper.findAll('button').find((b) => b.text().includes('Reprogramar'));
+    await rescheduleButton.trigger('click');
+    await flushPromises();
+    await body().find('form').trigger('submit');
+    await flushPromises();
+
+    const listCallsAfter = fetchSpy.calls.filter((c) => c.method === 'GET' && c.url.startsWith('/api/appointments') && !c.url.includes('/doctors')).length;
+    expect(listCallsAfter).toBeGreaterThan(listCallsBefore);
+    // El toast real se renderiza en AppLayout (fuera de esta vista
+    // montada en aislamiento), así que se verifica el estado en Pinia,
+    // que es lo que AppLayout leería para mostrarlo.
+    expect(useNotificationStore().notifications.some((n) => n.message === 'Cita reprogramada.')).toBe(true);
   });
 
   it('confirms a scheduled appointment (PATCH status=confirmed)', async () => {

@@ -24,6 +24,27 @@ const props = defineProps({
 
 const emit = defineEmits(['submit', 'cancel']);
 
+// PATCH /api/appointments/:id (ver appointments.schema.js,
+// updateAppointmentSchema) es .strict() y SOLO admite starts_at/ends_at/
+// status — patient_id y doctor_id no existen en ese contrato (sí en
+// POST /api/appointments, createAppointmentSchema). Este formulario
+// sirve para ambos casos, así que el modo "reprogramar" (appointment !=
+// null) nunca debe tratarse como una variante del modo "agendar": el
+// paciente y el médico quedan fijos (de solo lectura) y jamás se incluyen
+// en el payload emitido, para no repetir el 400 "Unrecognized keys" que
+// el backend ya rechaza.
+const isRescheduling = computed(() => props.appointment != null);
+
+const currentPatientName = computed(() => {
+  const patient = props.patients.find((p) => p.id === props.appointment?.patient_id);
+  return patient ? `${patient.first_name} ${patient.last_name}` : 'Paciente no disponible';
+});
+
+const currentDoctorName = computed(() => {
+  const doctor = props.doctors.find((d) => d.id === props.appointment?.doctor_id);
+  return doctor ? doctor.name : 'Médico no disponible';
+});
+
 function pad(n) {
   return String(n).padStart(2, '0');
 }
@@ -71,8 +92,11 @@ const computedStartsAt = computed(() => {
 });
 
 function validate() {
-  errors.patient_id = form.patient_id ? '' : 'Selecciona un paciente.';
-  errors.doctor_id = form.doctor_id ? '' : 'Selecciona un médico.';
+  // Al reprogramar, patient_id/doctor_id ya están fijados por la cita
+  // existente (ver computed de arriba) — no son campos del formulario en
+  // ese modo, así que nunca deben bloquear el envío ni ser requeridos.
+  errors.patient_id = !isRescheduling.value && !form.patient_id ? 'Selecciona un paciente.' : '';
+  errors.doctor_id = !isRescheduling.value && !form.doctor_id ? 'Selecciona un médico.' : '';
   errors.date = form.date ? '' : 'Indica la fecha.';
   errors.time = form.time ? '' : 'Indica la hora.';
   errors.duration = Number(form.duration) > 0 ? '' : 'La duración debe ser mayor a 0.';
@@ -93,12 +117,23 @@ function handleSubmit() {
   const startsAt = computedStartsAt.value;
   const endsAt = new Date(startsAt.getTime() + Number(form.duration) * 60000);
 
-  emit('submit', {
-    patient_id: Number(form.patient_id),
-    doctor_id: Number(form.doctor_id),
-    starts_at: startsAt.toISOString(),
-    ends_at: endsAt.toISOString(),
-  });
+  // Dos contratos distintos a propósito (ver comentario de
+  // isRescheduling): nunca se construye un único objeto con campos
+  // "de más" que luego se omitirían condicionalmente — cada rama emite
+  // exactamente las claves que su endpoint real admite.
+  if (isRescheduling.value) {
+    emit('submit', {
+      starts_at: startsAt.toISOString(),
+      ends_at: endsAt.toISOString(),
+    });
+  } else {
+    emit('submit', {
+      patient_id: Number(form.patient_id),
+      doctor_id: Number(form.doctor_id),
+      starts_at: startsAt.toISOString(),
+      ends_at: endsAt.toISOString(),
+    });
+  }
 }
 </script>
 
@@ -106,7 +141,17 @@ function handleSubmit() {
   <form class="appointment-form" novalidate @submit.prevent="handleSubmit">
     <BaseAlert v-if="serverError" type="error" :message="serverError" />
     <div class="form-grid form-grid--2col">
-      <div class="base-field">
+      <!-- Reprogramar: paciente/médico son de solo lectura (PATCH no los
+           admite, ver isRescheduling más arriba) — se muestran como
+           información fija, nunca como un control editable. Cada campo
+           tiene su propio par v-if/v-else (Vue exige que sean adyacentes;
+           dos v-if separados seguidos de dos v-else NO se emparejan como
+           cabría esperar). -->
+      <div v-if="isRescheduling" class="base-field">
+        <span class="base-field__label">Paciente</span>
+        <p id="appointment-patient-readonly" class="base-field__static">{{ currentPatientName }}</p>
+      </div>
+      <div v-else class="base-field">
         <label for="appointment-patient" class="base-field__label">Paciente<span aria-hidden="true"> *</span></label>
         <select id="appointment-patient" class="base-field__input" v-model="form.patient_id" :aria-invalid="errors.patient_id ? 'true' : undefined">
           <option value="" disabled>Selecciona un paciente</option>
@@ -117,7 +162,11 @@ function handleSubmit() {
         <p v-if="errors.patient_id" class="base-field__error" role="alert">{{ errors.patient_id }}</p>
       </div>
 
-      <div class="base-field">
+      <div v-if="isRescheduling" class="base-field">
+        <span class="base-field__label">Médico</span>
+        <p id="appointment-doctor-readonly" class="base-field__static">{{ currentDoctorName }}</p>
+      </div>
+      <div v-else class="base-field">
         <label for="appointment-doctor" class="base-field__label">Médico<span aria-hidden="true"> *</span></label>
         <select id="appointment-doctor" class="base-field__input" v-model="form.doctor_id" :aria-invalid="errors.doctor_id ? 'true' : undefined">
           <option value="" disabled>Selecciona un médico</option>
@@ -185,5 +234,17 @@ function handleSubmit() {
 .base-field__error {
   font-size: 0.8rem;
   color: var(--color-danger);
+}
+
+.base-field__static {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--space-3);
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted, var(--color-surface));
+  color: var(--color-text-muted, inherit);
 }
 </style>
