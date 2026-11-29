@@ -13,8 +13,28 @@ function appointmentsPage(appointments, overrides = {}) {
   return { appointments, page: 1, limit: 10, total: appointments.length, totalPages: 1, ...overrides };
 }
 
+// Relativa a "ahora" (nunca una fecha de calendario fija): AppointmentForm
+// reprograma precargando starts_at/ends_at tal cual los devuelve la API
+// (ver resetFromProp en AppointmentForm.vue) y rechaza enviar una fecha ya
+// pasada (sección 7, misma regla que "rejects scheduling in the past").
+// Una fecha fija ("2026-11-20...") queda en el pasado en cuanto el reloj
+// real la alcanza, y entonces el test de reprogramar "sin cambios"
+// empieza a fallar por razones ajenas a lo que prueba — no por un bug de
+// la app, sino porque el dato de prueba envejeció.
+function futureIso(minutesFromNow) {
+  return new Date(Date.now() + minutesFromNow * 60000).toISOString();
+}
+
 function baseAppointment(overrides = {}) {
-  return { id: 1, patient_id: 1, doctor_id: 1, starts_at: '2026-11-20T14:00:00.000Z', ends_at: '2026-11-20T14:30:00.000Z', status: 'scheduled', ...overrides };
+  return {
+    id: 1,
+    patient_id: 1,
+    doctor_id: 1,
+    starts_at: futureIso(24 * 60),
+    ends_at: futureIso(24 * 60 + 30),
+    status: 'scheduled',
+    ...overrides,
+  };
 }
 
 function asSecretary() {

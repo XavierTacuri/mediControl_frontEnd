@@ -1,8 +1,11 @@
 // Cliente HTTP centralizado para la API de MediControl (sección 11).
 //
-// - Usa siempre rutas relativas /api: el proxy de Vite (en dev, ver
-//   vite.config.js) o el propio servidor Express (en producción) las
-//   resuelven contra el backend real; nunca se codifica un host/puerto.
+// - Usa rutas relativas /api por defecto: el proxy de Vite (en dev, ver
+//   vite.config.js) o Netlify reenviando /api/* (en producción, modalidad
+//   same-origin) las resuelven contra el backend real sin que este
+//   módulo conozca ningún host. Solo en modalidad cross-origin se
+//   antepone API_BASE_URL (ver src/config/apiBase.js) a cada ruta — nunca
+//   un host fijo codificado aquí.
 // - `credentials: 'include'` en cada petición: la sesión viaja por la
 //   cookie HttpOnly del backend, nunca por localStorage ni por un header
 //   Authorization con un token que este cliente tendría que guardar.
@@ -15,6 +18,8 @@
 //   vistas decidan qué mostrar sin volver a parsear nada.
 // - Cada llamada acepta un AbortController vía `signal`, necesario para
 //   cancelar peticiones en vuelo (condiciones de carrera, sección 8).
+
+import { API_BASE_URL } from '../config/apiBase';
 
 let csrfToken = null;
 
@@ -66,7 +71,7 @@ async function request(path, { method = 'GET', body, signal } = {}) {
 
   let response;
   try {
-    response = await fetch(`/api${path}`, {
+    response = await fetch(`${API_BASE_URL}/api${path}`, {
       method,
       headers,
       credentials: 'include',

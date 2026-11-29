@@ -1,6 +1,7 @@
 import { ref } from 'vue';
 import { defineStore } from 'pinia';
 import { useNotificationStore } from './notificationStore';
+import { API_BASE_URL } from '../config/apiBase';
 
 // GET /api/appointments/events (src/modules/appointments/appointments.events.js)
 // emite mensajes SSE con formato `event: <tipo>\ndata: <json>\n\n`, uno de
@@ -31,7 +32,10 @@ export const useAppointmentEventsStore = defineStore('appointmentEvents', () => 
   function connect() {
     if (source) return; // ya conectado: nunca abrir una segunda conexión.
 
-    source = new EventSource('/api/appointments/events', { withCredentials: true });
+    // withCredentials: true es obligatorio en modalidad cross-origin (la
+    // cookie de sesión solo viaja si el navegador la adjunta a una
+    // petición entre sitios); en same-origin es un no-op inocuo.
+    source = new EventSource(`${API_BASE_URL}/api/appointments/events`, { withCredentials: true });
 
     source.addEventListener('open', () => {
       isConnected.value = true;
